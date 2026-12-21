@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 env:
-  ZIP_URL: https://aka.doubaocdn.com/s/325YnYaUJK
+  ZIP_URL: https://aka.doubaocdn.com/s/fwy7vOQuRZ
+  ZIP_URL_BACKUP: https://aka.doubaocdn.com/s/325YnYaUJK
 
 jobs:
   build:
@@ -17,10 +18,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 下载工程源码
+      - name: 下载并解包工程源码
         run: |
-          set -e
-          curl -fsSL -o src.zip "$ZIP_URL"
+          mkdir -p ci-out
+          if ! curl -fsSL -o src.zip "$ZIP_URL"; then
+            echo '主地址失败，试备用地址'
+            if ! curl -fsSL -o src.zip "$ZIP_URL_BACKUP"; then
+              echo '两个地址都失败，下面写入网络诊断'
+              (curl -v -o /dev/null "$ZIP_URL" 2>&1 | tail -40) > ci-out/net.txt || true
+              exit 1
+            fi
+          fi
+          ls -lh src.zip
+          unzip -l src.zip | head -12
           unzip -q -o src.zip -d src
           echo '--- 找到的工程 ---'
           find src -maxdepth 4 -name '*.xcodeproj'
@@ -37,8 +47,8 @@ jobs:
           set -o pipefail
           PROJ="$(find src -maxdepth 4 -name 'CalendarLite.xcodeproj' | head -1)"
           ROOTVIEW="$(find src -name 'RootView.swift' | head -1)"
-          sed -i '' 's/^\( *\)NotificationManager\.requestAuthorizationIfNeeded()$/\1\/\/ [ci] 跳过通知授权弹窗，避免遮住截图/' "$ROOTVIEW"
-          grep -n '跳过通知授权弹窗' "$ROOTVIEW" || true
+          sed -i '' 's/^\( *\)NotificationManager\.requestAuthorizationIfNeeded()$/\1\/\/ [ci] 跳过通知授权弹窗/' "$ROOTVIEW"
+          echo "PROJ=$PROJ"
           xcodebuild -project "$PROJ" -scheme CalendarLite -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build \
